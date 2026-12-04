@@ -8,9 +8,12 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import re
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -18,7 +21,7 @@ from bwa.config import REGION_POINTS, WEATHER_COLUMNS
 
 log = logging.getLogger(__name__)
 
-TRIPS_URL = "https://s3.amazonaws.com/baywheels-data/{month}-baywheels-tripdata.csv.zip"
+BUCKET_URL = "https://s3.amazonaws.com/baywheels-data"
 GBFS_DISCOVERY_URLS = (
     "https://gbfs.lyft.com/gbfs/2.3/bay/gbfs.json",
     "https://gbfs.lyft.com/gbfs/1.1/bay/gbfs.json",
@@ -57,22 +60,70 @@ def extract_trip_csv(zip_bytes: bytes, month: str, out_dir: Path) -> Path:
     return target
 
 
+def list_bucket_keys(session=requests) -> list[str]:
+    """All object keys in the public trip-data bucket (S3 ListObjects, paginated)."""
+    keys: list[str] = []
+    marker = ""
+    while True:
+        params = {"marker": marker} if marker else None
+        resp = session.get(BUCKET_URL, params=params, headers=HEADERS, timeout=TIMEOUT)
+        resp.raise_for_status()
+        root = ET.fromstring(resp.content)
+        ns = {"s3": root.tag.split("}")[0].strip("{")} if root.tag.startswith("{") else {}
+        prefix = "s3:" if ns else ""
+        page = [el.text for el in root.iterfind(f"{prefix}Contents/{prefix}Key", ns) if el.text]
+        keys.extend(page)
+        truncated = root.findtext(f"{prefix}IsTruncated", default="false", namespaces=ns)
+        if truncated.lower() != "true" or not page:
+            return keys
+        marker = page[-1]
+
+
+def key_for_month(keys: list[str], month: str) -> str | None:
+    """The trip zip for YYYYMM. Lyft's file names vary between years, so match on the month
+    prefix and prefer names that contain 'tripdata'."""
+    pattern = re.compile(rf"(^|/){month}[^/]*\.zip$", re.IGNORECASE)
+    matches = sorted(k for k in keys if pattern.search(k))
+    if not matches:
+        return None
+    preferred = [k for k in matches if "tripdata" in k.lower()]
+    return (preferred or matches)[0]
+
+
 def download_trips(start: str, end: str, out_dir: Path, session=requests) -> list[Path]:
+    wanted = months(start, end)
+    try:
+        keys = list_bucket_keys(session)
+        log.info("bucket lists %d files", len(keys))
+    except (requests.RequestException, ET.ParseError) as exc:
+        log.warning("could not list the bucket (%s); guessing file names", exc)
+        keys = None
+
     written = []
-    for month in months(start, end):
+    for month in wanted:
         target = out_dir / "trips" / f"{month}-baywheels-tripdata.csv"
         if target.exists() and target.stat().st_size > 0:
             log.info("trips %s already downloaded", month)
             written.append(target)
             continue
-        url = TRIPS_URL.format(month=month)
+        if keys is None:
+            key = f"{month}-baywheels-tripdata.csv.zip"
+        else:
+            key = key_for_month(keys, month)
+            if key is None:
+                near = [k for k in keys if k[:4] == month[:4]]
+                log.warning(
+                    "trips %s: no file in the bucket. Files for %s: %s", month, month[:4], near
+                )
+                continue
+        url = f"{BUCKET_URL}/{quote(key)}"
         resp = session.get(url, headers=HEADERS, timeout=TIMEOUT)
         if resp.status_code in (403, 404):
             log.warning("trips %s not published (HTTP %s): %s", month, resp.status_code, url)
             continue
         resp.raise_for_status()
         written.append(extract_trip_csv(resp.content, month, out_dir / "trips"))
-        log.info("trips %s -> %s", month, written[-1])
+        log.info("trips %s <- %s", month, key)
     return written
 
 

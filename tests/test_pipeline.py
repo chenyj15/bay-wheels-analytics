@@ -84,6 +84,9 @@ def test_dim_date_calendar(warehouse):
         [date(2026, 1, 19)],
     ).fetchone()
     assert row == (1, "weekend_holiday", True)  # MLK Day, a Monday
+    # Jan-Mar are loaded; 1 April only holds the ends of overnight trips.
+    assert scalar(con, "select count(*) from core.dim_date where in_trip_range") == 90
+    assert scalar(con, "select max(date_day) from core.dim_date") == date(2026, 4, 1)
     assert (
         scalar(con, "select iso_day_of_week from core.dim_date where date_day = date '2026-01-04'")
         == 7

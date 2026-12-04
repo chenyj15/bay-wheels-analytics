@@ -55,7 +55,7 @@ make test           # 109 tests, ~20 s
 make run-sample     # synthetic sample -> DuckDB -> dbt build
 make rerun-sample   # every file is skipped and the rebuild is identical
 make broken-demo    # an old-layout file is rejected (exit code 3)
-make dashboard      # http://localhost:8501
+make dashboard-sample   # http://localhost:8501
 make docs           # dbt docs and lineage graph on http://localhost:8081
 ```
 

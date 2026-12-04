@@ -28,7 +28,10 @@ QUERIES: dict[str, str] = {
             (select count(*) from core.dim_station where is_current) as stations,
             (select count(*) from core.dim_station where version_number > 1) as station_renames,
             (select count(*) from core.dim_station where is_current and capacity is not null)
-                                                                     as stations_with_capacity
+                                                                     as stations_with_capacity,
+            (select count(*) from core.dim_date where in_trip_range) as complete_days,
+            (select string_agg(distinct strftime(date_day, '%Y-%m'), ', ' order by strftime(date_day, '%Y-%m'))
+             from core.dim_date where in_trip_range)                 as months_covered
     """,
     "quality_reasons": """
         select reason, sum(n_rows) as n_rows,
@@ -56,10 +59,14 @@ QUERIES: dict[str, str] = {
         from core.fact_trip
     """,
     "monthly": """
-        select strftime(started_at, '%Y-%m') as month, count(*) as trips,
-               round(100.0 * avg(case when member_casual = 'member' then 1 else 0 end), 1) as member_pct,
-               round(100.0 * avg(case when rideable_type = 'electric_bike' then 1 else 0 end), 1) as ebike_pct
-        from core.fact_trip group by 1 order by 1
+        select strftime(f.started_at, '%Y-%m') as month, count(*) as trips,
+               count(distinct f.start_date_key) as days,
+               round(count(*) / count(distinct f.start_date_key)) as trips_per_day,
+               round(100.0 * avg(case when f.member_casual = 'member' then 1 else 0 end), 1) as member_pct,
+               round(100.0 * avg(case when f.rideable_type = 'electric_bike' then 1 else 0 end), 1) as ebike_pct
+        from core.fact_trip f join core.dim_date d on d.date_key = f.start_date_key
+        where d.in_trip_range
+        group by 1 order by 1
     """,
     "regions": """
         select start_region as region, count(*) as trips,

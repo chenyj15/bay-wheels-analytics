@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from bwa.config import ROOT, db_path
@@ -41,7 +41,9 @@ def cmd_download(args) -> int:
     if not args.skip_gbfs:
         download.download_station_information(out)
     if not args.skip_weather:
-        first = date.fromisoformat(f"{args.start}-01")
+        # A monthly file also holds trips that started a day or two before the month (they
+        # ended inside it), so weather starts a few days early.
+        first = date.fromisoformat(f"{args.start}-01") - timedelta(days=3)
         ey, em = (int(x) for x in args.end.split("-"))
         last = date(ey + (em == 12), em % 12 + 1, 1)  # first day of the month after `end`
         download.download_weather(first, last, out)

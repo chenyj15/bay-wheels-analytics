@@ -48,12 +48,64 @@ def test_extract_ignores_macosx_entries(tmp_path):
     assert path.read_bytes() == b"a,b\n1,2\n"
 
 
-def test_download_trips_skips_unpublished_months(tmp_path):
-    ok = download.TRIPS_URL.format(month="202601")
-    session = FakeSession({ok: FakeResponse(content=_zip({"x.csv": b"h\n"}))})
+def _listing(keys: list[str], truncated: bool = False) -> bytes:
+    contents = "".join(f"<Contents><Key>{k}</Key><Size>1</Size></Contents>" for k in keys)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+        f"<Name>baywheels-data</Name><IsTruncated>{str(truncated).lower()}</IsTruncated>"
+        f"{contents}</ListBucketResult>"
+    ).encode()
+
+
+def test_key_for_month_handles_name_variants():
+    keys = [
+        "index.html",
+        "202512-baywheels-tripdata.csv.zip",
+        "202601-lyftbike-tripdata.zip",
+        "202603-notes.zip",
+        "202603-baywheels-tripdata.csv.zip",
+    ]
+    assert download.key_for_month(keys, "202601") == "202601-lyftbike-tripdata.zip"
+    assert download.key_for_month(keys, "202603") == "202603-baywheels-tripdata.csv.zip"
+    assert download.key_for_month(keys, "202604") is None
+
+
+def test_bucket_listing_paginates():
+    class Pages(FakeSession):
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs.get("params")))
+            if not kwargs.get("params"):
+                return FakeResponse(content=_listing(["a.zip", "b.zip"], truncated=True))
+            assert kwargs["params"] == {"marker": "b.zip"}
+            return FakeResponse(content=_listing(["c.zip"]))
+
+    assert download.list_bucket_keys(Pages({})) == ["a.zip", "b.zip", "c.zip"]
+
+
+def test_download_trips_uses_the_listing_and_skips_missing_months(tmp_path):
+    key = "202601-lyftbike-tripdata.zip"
+    session = FakeSession(
+        {
+            download.BUCKET_URL: FakeResponse(content=_listing([key])),
+            f"{download.BUCKET_URL}/{key}": FakeResponse(content=_zip({"x.csv": b"h\n"})),
+        }
+    )
     written = download.download_trips("2026-01", "2026-02", tmp_path, session=session)
     assert [p.name for p in written] == ["202601-baywheels-tripdata.csv"]
-    assert len(session.calls) == 2
+    assert [c[0] for c in session.calls] == [download.BUCKET_URL, f"{download.BUCKET_URL}/{key}"]
+
+
+def test_download_trips_guesses_names_if_listing_fails(tmp_path):
+    guessed = f"{download.BUCKET_URL}/202601-baywheels-tripdata.csv.zip"
+    session = FakeSession(
+        {
+            download.BUCKET_URL: FakeResponse(403),
+            guessed: FakeResponse(content=_zip({"x.csv": b"h\n"})),
+        }
+    )
+    written = download.download_trips("2026-01", "2026-01", tmp_path, session=session)
+    assert [p.name for p in written] == ["202601-baywheels-tripdata.csv"]
 
 
 @pytest.mark.parametrize(

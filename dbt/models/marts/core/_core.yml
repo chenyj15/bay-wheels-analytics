@@ -169,7 +169,10 @@ models:
           - accepted_values:
               arguments: {values: ["weekday", "weekend_holiday"]}
       - name: in_trip_range
-        description: False for trailing days that only contain the end of overnight trips.
+        description: >
+          True for complete days - the day's month has a trip file loaded and the day is not
+          after the last trip start. Filter on it for per-day averages; edge and gap days only
+          hold a handful of trips.
 
   - name: dim_weather_hour
     description: Hourly weather per service region (Open-Meteo reanalysis at one point per region).

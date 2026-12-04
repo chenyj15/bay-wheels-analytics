@@ -49,5 +49,7 @@ select
     *,
     split_part(reject_reasons, ',', 1) as primary_reason,
     coalesce(split_part(reject_reasons, ',', 1) in ({{ sql_list(var('hard_error_reasons')) }}), false)
-        as is_hard_error
+        as is_hard_error,
+    -- Month the file covers, from Lyft's YYYYMM-... file name (NULL if the name differs).
+    cast(try_strptime(left(_source_file, 6), '%Y%m') as date) as source_month
 from checked
