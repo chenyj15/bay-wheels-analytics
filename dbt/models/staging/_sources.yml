@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Landed files, written by `bwa load`. All trip columns are text.
+    tables:
+      - name: trips
+        description: One row per line of a Lyft monthly trip file, untyped, plus lineage.
+      - name: station_information
+        description: GBFS station_information snapshots (capacity, coordinates, short_name).
+      - name: weather_hourly
+        description: Open-Meteo hourly weather, one row per region and local hour.
+      - name: load_manifest
+        description: One row per file per load attempt (loaded, skipped, replaced, rejected).

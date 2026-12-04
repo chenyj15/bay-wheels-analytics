@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_trips
+    description: Typed view over raw.trips; unparseable values become NULL.
+  - name: stg_station_information
+    description: Latest GBFS station_information snapshot.
+    columns:
+      - name: gbfs_station_id
+        data_tests: [unique, not_null]
+  - name: stg_weather_hourly
+    description: Hourly weather per region, de-duplicated on (region, hour).
+  - name: int_trips_checked
+    description: Every raw trip line with reject_reasons (NULL when valid) and primary_reason.
+  - name: int_station_versions
+    description: One row per (station_id, station_name) seen in valid trips, ordered into versions.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["station_id", "station_name"]}

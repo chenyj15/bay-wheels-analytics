@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bay-wheels-analytics"
+version = "0.1.0"
+description = "Bay Wheels trip warehouse (dbt + DuckDB), station rebalancing analysis, and a guarded Text-to-SQL assistant."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "duckdb>=1.1,<2",
+    "dbt-core>=1.11,<1.12",
+    "dbt-duckdb>=1.11,<1.12",
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "pyarrow>=14",
+    "requests>=2.31",
+    "sqlglot>=30,<31",
+    "pyyaml>=6",
+    "streamlit>=1.50",
+    "plotly>=5.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "holidays>=0.50"]
+
+[project.scripts]
+bwa = "bwa.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bwa = ["assistant/*.yml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+# The formatter wraps code; the remaining long lines are SQL strings and data tables.
+ignore = ["E501"]

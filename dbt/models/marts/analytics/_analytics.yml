@@ -1,0 +1,41 @@
+version: 2
+
+models:
+  - name: agg_daily_demand
+    description: One row per day - trip counts by rider and bike type, durations, SF weather.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+      - name: date_day
+      - name: day_type
+        description: weekday or weekend_holiday.
+      - name: is_holiday
+      - name: trips
+      - name: member_trips
+      - name: casual_trips
+      - name: electric_trips
+      - name: avg_duration_min
+      - name: median_duration_min
+      - name: sf_max_temp_c
+        description: Max hourly temperature in San Francisco that day.
+      - name: sf_precip_mm
+        description: Total precipitation in San Francisco that day.
+      - name: sf_rain_hours
+        description: Hours in San Francisco at or above the rain threshold.
+
+  - name: agg_weather_effect
+    description: >
+      Average trip starts per region-hour in rain vs dry hours, within the same region,
+      day type and hour of day. Overall effect = sum(rain_hours * avg_trips_rain) /
+      sum(rain_hours * avg_trips_dry) - 1 over cells that have both.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["region", "day_type", "hour"]}
+    columns:
+      - name: region
+      - name: day_type
+      - name: hour
+      - name: dry_hours
+      - name: rain_hours
+      - name: avg_trips_dry
+      - name: avg_trips_rain

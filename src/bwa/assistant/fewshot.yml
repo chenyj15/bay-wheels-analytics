@@ -1,0 +1,35 @@
+# Worked examples shown to the model. Keep these disjoint from eval/questions.yml.
+- question: How many trips did casual riders take on e-bikes?
+  sql: |
+    select count(*) as trips
+    from core.fact_trip
+    where member_casual = 'casual' and rideable_type = 'electric_bike'
+
+- question: What is the average trip duration in minutes in each region, rounded to 1 decimal?
+  sql: |
+    select start_region, round(avg(duration_min), 1) as avg_duration_min
+    from core.fact_trip
+    group by start_region
+
+- question: Which 3 stations had the most trips ending there on weekends and holidays? Use current station names.
+  sql: |
+    select s.station_name, count(*) as trips
+    from core.fact_trip f
+    join core.dim_date d on d.date_key = f.start_date_key
+    join core.dim_station s on s.station_id = f.end_station_id and s.is_current
+    where d.day_type = 'weekend_holiday'
+    group by s.station_name
+    order by trips desc
+    limit 3
+
+- question: What percentage of trip starts happened in rain hours? Round to 1 decimal.
+  sql: |
+    select round(100.0 * avg(case when w.is_rain_hour then 1 else 0 end), 1) as rain_start_pct
+    from core.fact_trip f
+    join core.dim_weather_hour w on w.weather_hour_key = f.weather_hour_key
+
+- question: Which stations cannot be covered on weekdays without a mid-day visit?
+  sql: |
+    select station_name
+    from ops.rebalancing_targets
+    where day_type = 'weekday' and feasible_without_midday_visit = false

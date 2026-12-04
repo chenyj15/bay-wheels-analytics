@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: trip_quarantine
+    description: >
+      Raw trip lines that failed validation, with reason codes. primary_reason is the first
+      failed check; reject_reasons lists all of them, comma-separated. Codes:
+      missing_ride_id, unparseable_timestamp, duplicate_ride_id, non_positive_duration,
+      duration_over_24h, duration_under_60s, unknown_rideable_type, unknown_member_type,
+      invalid_start_location, invalid_end_location.
+    columns:
+      - name: ride_id
+      - name: primary_reason
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["missing_ride_id", "unparseable_timestamp", "duplicate_ride_id",
+                         "non_positive_duration", "duration_over_24h", "duration_under_60s",
+                         "unknown_rideable_type", "unknown_member_type",
+                         "invalid_start_location", "invalid_end_location"]
+      - name: reject_reasons
+      - name: is_hard_error
+        description: True for missing_ride_id and unparseable_timestamp (count toward the gate).
+      - name: started_at_raw
+        description: started_at exactly as it appeared in the file.
+      - name: ended_at_raw
+      - name: source_file
+
+  - name: quality_batch_summary
+    description: One row per trip file - raw, accepted and rejected rows and the gate metric.
+    columns:
+      - name: source_file
+        data_tests: [unique, not_null]
+      - name: raw_rows
+      - name: accepted_rows
+      - name: rejected_rows
+      - name: hard_error_rows
+      - name: reject_rate
+      - name: hard_error_rate
+        description: hard_error_rows / raw_rows; the build fails above var('max_hard_error_rate').
+      - name: rows_rejected_by_parser
+        description: Lines the CSV reader could not parse at all (from the load manifest).
+      - name: first_trip_at
+      - name: last_trip_at
+      - name: loaded_at
+
+  - name: quality_reason_counts
+    description: Rows per file and reason code; a row with two defects counts under both.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["source_file", "reason"]}
+    columns:
+      - name: source_file
+      - name: reason
+      - name: n_rows

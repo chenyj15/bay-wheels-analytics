@@ -1,0 +1,144 @@
+version: 2
+
+models:
+  - name: fct_station_hour
+    description: >
+      Station x hour grid, zero-filled over each station's active days. net_flow =
+      arrivals - departures (negative = the station is losing bikes). Join station_id to
+      core.dim_station (filter is_current) and date_key to core.dim_date.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["station_id", "hour_ts"]}
+    columns:
+      - name: station_id
+        description: Natural station id.
+        data_tests: [not_null]
+      - name: hour_ts
+        description: Local hour.
+        data_tests: [not_null]
+      - name: date_key
+        description: Integer yyyymmdd.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: hour
+        description: Hour of day 0-23.
+      - name: departures
+        description: Trips that started at the station in this hour.
+      - name: arrivals
+        description: Trips that ended at the station in this hour.
+      - name: net_flow
+        description: arrivals - departures.
+      - name: departures_member
+        description: Departures by members.
+      - name: departures_electric
+        description: Departures on e-bikes.
+
+  - name: rebalancing_station_day
+    description: >
+      Per station and day, how far the bike count swings with no rebalancing. drawdown is
+      the bikes needed at midnight to never run empty that day; runup is the free docks
+      needed to never fill up. A start of s bikes on a dock of capacity C works iff
+      drawdown <= s <= C - runup.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["station_id", "date_key"]}
+    columns:
+      - name: station_id
+        data_tests: [not_null]
+      - name: date_key
+      - name: date_day
+      - name: day_type
+        description: weekday or weekend_holiday.
+      - name: departures
+      - name: arrivals
+      - name: day_net
+        description: arrivals - departures over the day.
+      - name: drawdown
+        description: Bikes needed at the start of the day to never run empty.
+        data_tests:
+          - expression_is_true:
+              arguments: {expression: "drawdown >= 0"}
+      - name: runup
+        description: Free docks needed at the start of the day to never fill up.
+        data_tests:
+          - expression_is_true:
+              arguments: {expression: "runup >= 0"}
+
+  - name: rebalancing_targets
+    description: >
+      The operational output: recommended start-of-day bikes per station and day type,
+      fit on the last var('profile_weeks') weeks by minimising the average number of bikes a
+      mid-day visit would have to move. Stations with feasible_without_midday_visit = false
+      cannot be covered by any start level on a typical bad day.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["station_id", "day_type"]}
+    columns:
+      - name: station_id
+        data_tests: [not_null]
+      - name: station_name
+        description: Current station name.
+      - name: region
+      - name: day_type
+        description: weekday or weekend_holiday.
+      - name: n_days
+        description: Days of history behind the row.
+      - name: capacity
+        description: Docks at the station (GBFS). NULL if unknown; then no target is fit.
+      - name: need_bikes
+        description: target_quantile (default 80th percentile) of daily drawdown.
+      - name: need_docks
+        description: target_quantile of daily runup.
+      - name: recommended_start_bikes
+        description: Bikes to have at the station at the start of the day.
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "recommended_start_bikes is null or recommended_start_bikes between 0 and capacity"
+      - name: expected_shortfall_bikes
+        description: Average bikes per day a mid-day visit would still need to move (in-sample).
+      - name: expected_failure_rate
+        description: Share of history days the recommended start would have run empty or full.
+      - name: feasible_without_midday_visit
+        description: need_bikes + need_docks <= capacity.
+      - name: flow_class
+        description: drains / fills / balanced, from the median daily net flow.
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["drains", "fills", "balanced"]}
+      - name: median_day_net
+        description: Median of arrivals - departures per day.
+      - name: avg_abs_day_net
+        description: Average absolute daily net flow - roughly bikes to move per day.
+      - name: avg_departures
+      - name: avg_arrivals
+      - name: latitude
+      - name: longitude
+      - name: profile_end_date
+        description: Last day of history used.
+      - name: profile_weeks
+      - name: target_quantile
+
+  - name: rebalancing_backtest
+    description: >
+      Out-of-sample comparison of start-of-day policies on the most recent
+      var('backtest_test_weeks') weeks, with targets fit on the var('backtest_train_weeks')
+      weeks before. One row per policy - half_full, fitted, oracle (perfect foresight).
+    columns:
+      - name: policy
+        data_tests:
+          - unique
+          - accepted_values:
+              arguments: {values: ["half_full", "fitted", "oracle"]}
+      - name: station_days
+      - name: failure_rate
+        description: Share of station-days that would run empty or fill up.
+      - name: empty_rate
+      - name: full_rate
+      - name: shortfall_bikes
+        description: Total bikes mid-day visits would need to move.
+      - name: shortfall_per_station_day
+      - name: train_start
+      - name: test_start
+      - name: test_end

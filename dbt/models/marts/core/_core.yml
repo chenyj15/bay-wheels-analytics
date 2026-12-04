@@ -1,0 +1,202 @@
+version: 2
+
+models:
+  - name: fact_trip
+    description: >
+      One row per valid Bay Wheels trip (rows that failed a check are in
+      quality.trip_quarantine instead). Join start_station_key / end_station_key to
+      core.dim_station.station_key, start_date_key to core.dim_date.date_key and
+      weather_hour_key to core.dim_weather_hour.weather_hour_key.
+    columns:
+      - name: ride_id
+        description: Lyft trip identifier. Unique.
+        data_tests: [unique, not_null]
+      - name: start_station_key
+        description: Station version the trip started at. NULL for dockless starts.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_station'), field: station_key}
+      - name: end_station_key
+        description: Station version the trip ended at. NULL for dockless ends.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_station'), field: station_key}
+      - name: start_station_id
+        description: Natural station id (e.g. SF-G27) at the start. NULL for dockless starts.
+      - name: end_station_id
+        description: Natural station id at the end. NULL for dockless ends.
+      - name: start_date_key
+        description: Start date as an integer yyyymmdd.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_date'), field: date_key}
+      - name: start_hour
+        description: Local hour of day the trip started, 0-23.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23], quote: false}
+      - name: weather_hour_key
+        description: Region and start hour; join to core.dim_weather_hour.
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_weather_hour'), field: weather_hour_key}
+              config: {severity: warn}
+      - name: started_at
+        description: Local start timestamp (America/Los_Angeles, no time zone stored).
+        data_tests: [not_null]
+      - name: ended_at
+        description: Local end timestamp.
+        data_tests: [not_null]
+      - name: duration_min
+        description: Trip duration in minutes, between 1 and 1440.
+        data_tests:
+          - expression_is_true:
+              arguments: {expression: "duration_min >= 1 and duration_min <= 1440"}
+      - name: distance_km
+        description: Straight-line (haversine) distance from start to end in km. NULL if the end location is unknown. Not the route length.
+      - name: rideable_type
+        description: classic_bike, electric_bike (or docked_bike in older files).
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["classic_bike", "electric_bike", "docked_bike"]}
+      - name: member_casual
+        description: member (annual or monthly pass) or casual (single ride or day pass).
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["member", "casual"]}
+      - name: start_region
+        description: San Francisco, East Bay or San Jose, from the start coordinates.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: {values: ["San Francisco", "East Bay", "San Jose"]}
+      - name: is_dockless_start
+        description: True if the trip did not start at a station (e-bike parked off-dock).
+      - name: is_dockless_end
+        description: True if the trip did not end at a station.
+      - name: is_round_trip
+        description: True if the trip started and ended at the same station.
+      - name: source_file
+        description: Monthly trip file the row came from.
+
+  - name: dim_station
+    description: >
+      Type 2 station dimension: one row per station version, where a version is a
+      (station_id, station_name) pair seen in the trip data. Filter is_current = true for
+      one row per physical station. Capacity is from the latest GBFS snapshot.
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["station_id", "station_name"]}
+    columns:
+      - name: station_key
+        description: Surrogate key, md5 of station_id and station_name.
+        data_tests: [unique, not_null]
+      - name: station_id
+        description: Natural station id used in the trip files.
+        data_tests: [not_null]
+      - name: station_name
+        description: Station name for this version.
+        data_tests: [not_null]
+      - name: version_number
+        description: 1 for the first name a station had, 2 for the next, and so on.
+      - name: valid_from
+        description: Start of this version's validity (1900-01-01 for the first version).
+      - name: valid_to
+        description: End of validity, exclusive (9999-12-31 for the current version).
+      - name: is_current
+        description: True for the latest version of each station.
+      - name: first_seen_at
+        description: First trip start or end that used this version.
+      - name: last_seen_at
+        description: Last trip start or end that used this version.
+      - name: n_trip_events
+        description: Trip starts plus trip ends recorded under this version.
+      - name: latitude
+        description: Median latitude of trip events at this version.
+      - name: longitude
+        description: Median longitude of trip events at this version.
+      - name: region
+        description: San Francisco, East Bay or San Jose.
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["San Francisco", "East Bay", "San Jose"]}
+      - name: capacity
+        description: Number of docks, from GBFS. NULL if the station could not be matched.
+      - name: gbfs_station_id
+        description: GBFS station_id (a hash, not the trip-file id).
+      - name: gbfs_match
+        description: How the GBFS row was matched - short_name, name, or NULL if unmatched.
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["short_name", "name"]}
+
+  - name: dim_date
+    description: One row per calendar day covered by the trips.
+    columns:
+      - name: date_key
+        description: Integer yyyymmdd.
+        data_tests: [unique, not_null]
+      - name: date_day
+        description: The date.
+        data_tests: [unique, not_null]
+      - name: year
+      - name: quarter
+      - name: month
+        description: Month number 1-12.
+      - name: month_name
+      - name: day_of_month
+      - name: iso_day_of_week
+        description: ISO day of week, 1 = Monday ... 7 = Sunday.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [1, 2, 3, 4, 5, 6, 7], quote: false}
+      - name: day_name
+        description: Monday, Tuesday, ...
+      - name: week_start
+        description: Monday of the ISO week.
+      - name: month_start
+        description: First day of the month.
+      - name: is_weekend
+        description: Saturday or Sunday.
+      - name: is_holiday
+        description: US federal holiday (observed date).
+      - name: holiday_name
+      - name: day_type
+        description: weekday, or weekend_holiday for weekends and federal holidays.
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["weekday", "weekend_holiday"]}
+      - name: in_trip_range
+        description: False for trailing days that only contain the end of overnight trips.
+
+  - name: dim_weather_hour
+    description: Hourly weather per service region (Open-Meteo reanalysis at one point per region).
+    data_tests:
+      - unique_combination:
+          arguments: {columns: ["region", "hour_ts"]}
+    columns:
+      - name: weather_hour_key
+        description: md5 of region and hour; join from fact_trip.weather_hour_key.
+        data_tests: [unique, not_null]
+      - name: region
+        data_tests:
+          - accepted_values:
+              arguments: {values: ["San Francisco", "East Bay", "San Jose"]}
+      - name: hour_ts
+        description: Local hour (timestamp truncated to the hour).
+      - name: date_key
+        description: Integer yyyymmdd of hour_ts.
+      - name: hour
+        description: Hour of day 0-23.
+      - name: temperature_c
+        description: Air temperature at 2 m, degrees Celsius.
+      - name: precipitation_mm
+        description: Precipitation during the hour, mm.
+      - name: wind_speed_kmh
+        description: Wind speed at 10 m, km/h.
+      - name: weather_code
+        description: WMO weather code.
+      - name: is_rain_hour
+        description: precipitation_mm at or above var('rain_threshold_mm') (0.3 mm by default).

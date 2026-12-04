@@ -1,0 +1,51 @@
+name: bay_wheels
+version: "1.0.0"
+config-version: 2
+profile: bay_wheels
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+vars:
+  # Generous box around SF, the East Bay and San Jose. (0, 0) and other junk fall outside.
+  service_area: {min_lat: 37.0, max_lat: 38.2, min_lng: -122.8, max_lng: -121.5}
+  accepted_rideable_types: ["classic_bike", "electric_bike", "docked_bike"]
+  hard_error_reasons: ["missing_ride_id", "unparseable_timestamp"]
+  max_hard_error_rate: 0.05   # quality gate: a file above this fails `dbt build`
+  rain_threshold_mm: 0.3      # hourly precipitation that counts as a rain hour
+  target_quantile: 0.8        # plan for the 80th-percentile day
+  profile_weeks: 8            # history behind the published rebalancing targets
+  flow_class_threshold: 3     # |median daily net flow| that makes a station drain/fill
+  backtest_train_weeks: 8
+  backtest_test_weeks: 4
+
+models:
+  bay_wheels:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: staging
+      +materialized: table
+    marts:
+      +materialized: table
+      core:
+        +schema: core
+      ops:
+        +schema: ops
+      analytics:
+        +schema: analytics
+      quality:
+        +schema: quality
+
+seeds:
+  bay_wheels:
+    +schema: staging
+    us_federal_holidays:
+      +column_types:
+        holiday_date: date
+        holiday_name: varchar
