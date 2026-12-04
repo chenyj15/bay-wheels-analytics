@@ -1,0 +1,7 @@
+reason,n_rows,pct_of_raw
+duration_under_60s,108275.0,1.81
+duration_over_24h,1710.0,0.029
+non_positive_duration,41.0,0.001
+duplicate_ride_id,35.0,0.001
+invalid_end_location,19.0,0.0
+invalid_start_location,17.0,0.0

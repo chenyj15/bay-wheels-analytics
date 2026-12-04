@@ -1,0 +1,3 @@
+day_type,days,avg_trips_per_day,corr_with_sf_max_temp
+weekday,249,16952.0,0.61
+weekend_holiday,116,14233.0,0.67

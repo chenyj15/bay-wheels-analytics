@@ -19,10 +19,15 @@ come from a query that is in the repository.
 | GBFS `station_information` | one station, now | the GBFS `station_id` is a hash; trip files use `short_name`; some stations only match by name; history is not published |
 | Open-Meteo archive | one region × hour | reanalysis, not observations; local time with DST |
 
-Lyft timestamps carry no time zone and are treated as local time. If that is right, a trip
-spanning the November clock change comes out an hour short, or negative. The results report
-lists the days with the most non-positive durations, so a cluster on a DST date shows up instead
-of being silently filtered; the first real-data run will confirm or rule this out.
+Lyft timestamps carry no time zone. The real data shows they are local wall-clock time: no trip
+starts in the skipped 02:00 hour on 8 March 2026, the repeated 01:00 hour on 2 November 2025 has
+about twice the usual starts, and all 41 non-positive durations fall on that night. Durations
+are therefore computed on wall-clock values, and trips across the November change come out an
+hour short or negative. `bwa results` reports this check (the "Clock changes" table) on every run.
+
+A monthly file is not a calendar month: it also holds a few trips that started a day or two
+earlier. `dim_date.in_trip_range` marks a day complete only if its month's file is loaded, so
+edge days and missing months do not distort per-day averages or the rebalancing profiles.
 
 ## 3. Layers
 

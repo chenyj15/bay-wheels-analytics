@@ -1,0 +1,5 @@
+kind,day,hour,starts_that_day,starts_week_later
+fall_back,2025-11-02,1,290,143
+fall_back,2025-11-02,2,65,124
+spring_forward,2026-03-08,1,225,174
+spring_forward,2026-03-08,2,0,115

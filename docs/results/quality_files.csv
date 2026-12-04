@@ -1,0 +1,13 @@
+source_file,raw_rows,rejected_rows,reject_pct,hard_error_rows,rows_rejected_by_parser
+202511-baywheels-tripdata.csv,384928,6804,1.77,0,0
+202512-baywheels-tripdata.csv,286680,5008,1.75,0,0
+202601-baywheels-tripdata.csv,371134,6850,1.85,0,0
+202602-baywheels-tripdata.csv,370839,6988,1.88,0,0
+202603-baywheels-tripdata.csv,526277,10203,1.94,0,0
+202604-baywheels-tripdata.csv,486327,8602,1.77,0,0
+202605-baywheels-tripdata.csv,532967,9851,1.85,0,0
+202606-baywheels-tripdata.csv,560299,10698,1.91,0,0
+202607-baywheels-tripdata.csv,585287,11787,2.01,0,0
+202608-baywheels-tripdata.csv,591798,10505,1.78,0,0
+202609-baywheels-tripdata.csv,607780,10852,1.79,0,0
+202610-baywheels-tripdata.csv,677900,11928,1.76,0,0

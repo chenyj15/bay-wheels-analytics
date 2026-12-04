@@ -1,0 +1,2 @@
+raw_rows,valid_trips,quarantined_rows,trip_files,first_day,last_day,stations,station_renames,stations_with_capacity,complete_days,months_covered
+5982216,5872140,110076,12,2025-10-31,2026-10-31,665,52,647,365,"2025-11, 2025-12, 2026-01, 2026-02, 2026-03, 2026-04, 2026-05, 2026-06, 2026-07, 2026-08, 2026-09, 2026-10"

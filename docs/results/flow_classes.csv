@@ -1,0 +1,7 @@
+day_type,flow_class,stations
+weekday,balanced,534
+weekday,drains,68
+weekday,fills,54
+weekend_holiday,balanced,539
+weekend_holiday,drains,63
+weekend_holiday,fills,53

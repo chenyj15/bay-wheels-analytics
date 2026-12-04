@@ -1,0 +1,11 @@
+side,station_id,station_name,region,capacity,median_day_net,need_bikes,need_docks
+drains,SF-K17-2,Haight St at Lyon St,San Francisco,27,-26.5,42,1
+drains,SF-K16,Page St at Masonic Ave,San Francisco,32,-17.0,42,2
+drains,SF-K17,Lyon St at Fell St,San Francisco,31,-17.0,40,1
+drains,SF-F24,Bush St at Leavenworth St,San Francisco,19,-16.5,33,1
+drains,SF-D24,Leavenworth St at Broadway,San Francisco,19,-16.0,34,0
+fills,SF-F29-2,Natoma St at 1st St,San Francisco,19,20.0,0,41
+fills,SF-F28-4,Minna St at 1st St,San Francisco,23,18.5,0,46
+fills,SF-F28-1,Mechanics Monument Plaza,San Francisco,31,18.5,0,49
+fills,SF-J29,San Francisco Caltrain Station - Townsend St,San Francisco,20,16.5,1,35
+fills,SF-F28-2,Montgomery St BART,San Francisco,47,14.5,1,59

@@ -117,6 +117,82 @@ QUERIES: dict[str, str] = {
         from ops.rebalancing_backtest
         order by case policy when 'half_full' then 1 when 'fitted' then 2 else 3 end
     """,
+    "dst_check": """
+        -- US clock changes: second Sunday of March (02:00 does not exist) and first Sunday
+        -- of November (01:00 happens twice). Compared with the same hours a week later.
+        with years as (select unnest(range(2018, 2031)) as y),
+        changes as (
+            select 'spring_forward' as kind,
+                   make_date(y, 3, 1) + cast((7 - isodow(make_date(y, 3, 1))) % 7 + 7 as integer) as day
+            from years
+            union all
+            select 'fall_back',
+                   make_date(y, 11, 1) + cast((7 - isodow(make_date(y, 11, 1))) % 7 as integer)
+            from years
+        ),
+        covered as (
+            select c.* from changes c join core.dim_date d on d.date_day = c.day where d.in_trip_range
+        ),
+        hours as (select unnest([1, 2]) as hour)
+        select c.kind, c.day, h.hour,
+               count(f.ride_id) filter (where cast(f.started_at as date) = c.day) as starts_that_day,
+               count(f.ride_id) filter (where cast(f.started_at as date) = c.day + 7) as starts_week_later
+        from covered c cross join hours h
+        left join core.fact_trip f
+          on cast(f.started_at as date) in (c.day, c.day + 7) and hour(f.started_at) = h.hour
+        group by all order by c.day, h.hour
+    """,
+    "duplicates_by_file": """
+        select q.source_file as duplicate_in, f.source_file as kept_from, count(*) as n_rows
+        from quality.trip_quarantine q join core.fact_trip f using (ride_id)
+        where q.primary_reason = 'duplicate_ride_id'
+        group by all order by n_rows desc
+    """,
+    "station_matching": """
+        select coalesce(gbfs_match, 'unmatched') as gbfs_match, count(*) as stations,
+               count(*) filter (where station_name ilike 'VIRTUAL STATION%') as virtual_stations
+        from core.dim_station where is_current group by 1 order by 2 desc
+    """,
+    "station_history": """
+        select
+            (select count(distinct station_id) from core.dim_station where version_number > 1)
+                as stations_renamed,
+            (select count(*) from core.fact_trip f join core.dim_station s
+                 on s.station_key = f.start_station_key where not s.is_current)
+                as trips_under_an_old_name
+    """,
+    "rider_types": """
+        select member_casual, count(*) as trips,
+               round(100.0 * count(*) / sum(count(*)) over (), 1) as share_pct,
+               round(median(duration_min), 1) as median_duration_min,
+               round(100.0 * avg(case when rideable_type = 'electric_bike' then 1 else 0 end), 1)
+                   as ebike_pct
+        from core.fact_trip group by 1 order by 2 desc
+    """,
+    "day_types": """
+        select day_type, count(*) as days, round(avg(trips)) as avg_trips_per_day,
+               round(corr(trips, sf_max_temp_c), 2) as corr_with_sf_max_temp
+        from analytics.agg_daily_demand group by 1 order by 1
+    """,
+    "flow_extremes": """
+        (select 'drains' as side, station_id, station_name, region, capacity, median_day_net,
+                need_bikes, need_docks
+         from ops.rebalancing_targets where day_type = 'weekday'
+         order by median_day_net limit 5)
+        union all
+        (select 'fills', station_id, station_name, region, capacity, median_day_net,
+                need_bikes, need_docks
+         from ops.rebalancing_targets where day_type = 'weekday'
+         order by median_day_net desc limit 5)
+    """,
+    "midday_by_region": """
+        select region, count(*) as stations,
+               count(*) filter (where feasible_without_midday_visit = false) as need_midday_visit,
+               count(*) filter (where flow_class = 'drains') as drains,
+               count(*) filter (where flow_class = 'fills') as fills
+        from ops.rebalancing_targets where day_type = 'weekday'
+        group by 1 order by 2 desc
+    """,
 }
 
 
@@ -185,7 +261,17 @@ def run(db: Path, out_dir: Path) -> dict[str, pd.DataFrame]:
             "negative_duration_days",
             "Clusters on a single date point at a clock change rather than at random bad rows.",
         ),
+        (
+            "Clock changes",
+            "dst_check",
+            "Trip starts in the 01:00 and 02:00 hours on DST days vs the same hours a week later.",
+        ),
+        ("Duplicate ride_ids by file", "duplicates_by_file", ""),
+        ("GBFS station matching", "station_matching", ""),
+        ("Station history", "station_history", ""),
         ("Riders and trips", "riders", ""),
+        ("Members vs casual riders", "rider_types", ""),
+        ("Weekday vs weekend", "day_types", ""),
         ("Monthly trips", "monthly", ""),
         ("Trips by region", "regions", ""),
         ("Peak start hour", "peak_hours", ""),
@@ -201,6 +287,8 @@ def run(db: Path, out_dir: Path) -> dict[str, pd.DataFrame]:
             "need_midday_visit: no start level covers an 80th-percentile day. "
             "bikes_to_move_per_day sums each station's average |daily net flow|.",
         ),
+        ("Mid-day visits by region (weekdays)", "midday_by_region", ""),
+        ("Strongest weekday drains and fills", "flow_extremes", ""),
         ("Worst weekday stations", "top_midday_stations", ""),
         (
             "Backtest: start-of-day policies on held-out weeks",
