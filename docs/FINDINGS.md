@@ -90,19 +90,23 @@ demand forecast.
 40 questions with gold SQL ([eval/questions.yml](../eval/questions.yml)), run on this warehouse
 with local models through Ollama. Full runs: [results/TEXT2SQL_RUNS.md](results/TEXT2SQL_RUNS.md).
 
-| Model | Config | Strict | Lenient | Easy | Medium | Hard | SQL ran | Median latency |
-|---|---|---|---|---|---|---|---|---|
-| Qwen2.5-Coder 7B | docs + examples | **57.5%** | **65.0%** | 60.0% | 68.8% | 33.3% | 92.5% | 4.7 s |
-| Qwen2.5-Coder 3B | docs + examples | 40.0% | 42.5% | 53.3% | 43.8% | 11.1% | 70.0% | 2.7 s |
-| Qwen2.5-Coder 3B | no column docs | 40.0% | 42.5% | 60.0% | 37.5% | 11.1% | 70.0% | 2.3 s |
-| Qwen2.5-Coder 3B | no worked examples | 32.5% | 37.5% | 40.0% | 31.2% | 22.2% | 70.0% | 3.2 s |
+| Model | Config | Strict | 95% CI | Lenient | Easy | Medium | Hard | SQL ran | Median latency |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen2.5-Coder 7B | docs + examples | **57.5%** | 42–71% | **65.0%** | 60.0% | 68.8% | 33.3% | 92.5% | 4.7 s |
+| Qwen2.5-Coder 3B | docs + examples | 40.0% | 26–55% | 42.5% | 53.3% | 43.8% | 11.1% | 70.0% | 2.7 s |
+| Qwen2.5-Coder 3B | no column docs | 40.0% | 26–55% | 42.5% | 60.0% | 37.5% | 11.1% | 70.0% | 2.3 s |
+| Qwen2.5-Coder 3B | no worked examples | 32.5% | 20–48% | 37.5% | 40.0% | 31.2% | 22.2% | 70.0% | 3.2 s |
 
-- **Model size matters most.** Going from 3B to 7B adds 17.5 points strict and lifts the share of
-  queries that run at all from 70% to 92.5%. Both run on an 8 GB laptop.
-- **Worked examples help the 3B model by 7.5 points; column descriptions do not move it.** The 3B
-  model's errors are mostly structural (inventing columns, wrong table grain), which examples
-  fix and prose does not. With 40 questions one question is 2.5 points, so differences under
-  about 5 points are noise.
+- **Read these with their error bars.** With 40 questions the 95% interval on a single score is
+  about ±15 points (7B: 42–71%; 3B: 26–55%), and paired comparisons need several questions to
+  flip before they mean anything.
+- **7B beats 3B, borderline significant.** On the same questions, 7B gets 9 right that 3B
+  misses and 3B gets 2 that 7B misses (exact McNemar p = 0.065). 7B also writes SQL that runs
+  far more often (92.5% vs 70%). Both run on an 8 GB laptop.
+- **The ablations do not show a measurable effect at 3B.** Removing worked examples costs 3
+  questions net (p = 0.45) and removing column descriptions costs none (p = 1.0). The 3B
+  model's errors are structural (invented columns, wrong table grain), so this is plausible,
+  but this benchmark is too small to claim it. A larger question set is the fix.
 - **What the 7B model still gets wrong is the modelling, not the SQL.** It counts station
   *versions* instead of stations (forgetting `is_current` on the type 2 dimension), counts rows
   of the zero-filled station-hour grid instead of trips, treats the integer `date_key`
@@ -118,6 +122,9 @@ two generic rules described in [DESIGN.md](DESIGN.md) §10.
 
 - Demand is censored: an empty station records no departures, so the stations that run out most
   often look less busy than they are, and their targets are conservative.
+- "Start half full" is a naive baseline, not Lyft's actual practice, which is not public. The
+  60% is the gain over that baseline; against perfect foresight the fitted targets close
+  74% of the gap ((35,000 − 13,876) / (35,000 − 6,390)).
 - Capacity is today's GBFS value applied to the whole year.
 - Planning is at hourly resolution and covers start-of-day levels only, not truck routes.
 - The daily trips-vs-temperature correlation (0.61 on weekdays) mixes weather with season and

@@ -113,6 +113,13 @@ def test_results_match_rules():
     assert not evaluate.results_match(pd.DataFrame({"f": ["b.csv"]}), extra, lenient=True)
 
 
+def test_interval_and_paired_test():
+    lo, hi = evaluate.wilson_interval(23, 40)
+    assert round(lo, 3) == 0.422 and round(hi, 3) == 0.715
+    assert round(evaluate.mcnemar_exact_p(9, 2), 3) == 0.065
+    assert evaluate.mcnemar_exact_p(3, 3) == 1.0
+
+
 def test_reports_are_named_by_model_and_summarised(tmp_path):
     base = {
         "n": 1,

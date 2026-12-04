@@ -199,29 +199,79 @@ def write_report(report: dict, out_dir: Path) -> Path:
     return path
 
 
+def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for a proportion."""
+    if n == 0:
+        return (0.0, 1.0)
+    p = successes / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (centre - half, centre + half)
+
+
+def mcnemar_exact_p(only_a: int, only_b: int) -> float:
+    """Two-sided exact McNemar test on the discordant pairs."""
+    n = only_a + only_b
+    if n == 0:
+        return 1.0
+    probs = [math.comb(n, i) / 2**n for i in range(n + 1)]
+    observed = probs[only_a]
+    return min(1.0, sum(p for p in probs if p <= observed + 1e-12))
+
+
 def write_summary(out_dir: Path) -> Path:
-    """One table across every evaluation run in ``out_dir``."""
-    rows = []
+    """One table across every evaluation run in ``out_dir``, with intervals and paired tests."""
+    runs = []
     for p in sorted(out_dir.glob("text2sql_*.json")):
         r = json.loads(p.read_text())
-        if "records" not in r:
-            continue
+        if "records" in r:
+            runs.append(r)
+
+    rows = []
+    for r in runs:
+        hits = sum(x["match"] for x in r["records"])
+        lo, hi = wilson_interval(hits, r["n"])
         rows.append(
             f"| {r['model']} | {r['label'] or 'full'} | {_pct(r['execution_accuracy'])} "
-            f"| {_pct(r.get('execution_accuracy_lenient'))} "
+            f"| {lo:.0%}–{hi:.0%} | {_pct(r.get('execution_accuracy_lenient'))} "
             + "".join(f"| {_pct(r['by_difficulty'].get(d))} " for d in DIFFICULTIES)
             + f"| {_pct(r['executed_rate'])} | {r['median_latency_s']} s |"
         )
+
+    pairs = []
+    for a, b in itertools.combinations(runs, 2):
+        ma = {x["id"]: x["match"] for x in a["records"]}
+        mb = {x["id"]: x["match"] for x in b["records"]}
+        shared = ma.keys() & mb.keys()
+        if not shared:
+            continue
+        only_a = sum(ma[i] and not mb[i] for i in shared)
+        only_b = sum(mb[i] and not ma[i] for i in shared)
+        pairs.append(
+            f"| {a['model'].split('/')[-1]} {a['label']} | {b['model'].split('/')[-1]} {b['label']} "
+            f"| {only_a} | {only_b} | {mcnemar_exact_p(only_a, only_b):.3f} |"
+        )
+
     text = "\n".join(
         [
             "# Text-to-SQL runs",
             "",
             "full = schema docs + worked examples; no_docs = column types only;"
-            " no_fewshot = no worked examples.",
+            " no_fewshot = no worked examples. 95% CI is the Wilson interval on strict accuracy.",
             "",
-            "| model | config | strict | lenient | easy | medium | hard | executed | latency |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "| model | config | strict | 95% CI | lenient | easy | medium | hard | executed | latency |",
+            "|---|---|---|---|---|---|---|---|---|---|",
             *rows,
+            "",
+            "## Paired comparisons (strict)",
+            "",
+            "Questions only A got right, only B got right, and the exact McNemar p-value. With 40",
+            "questions, differences of a few questions are not evidence of a real difference.",
+            "",
+            "| A | B | only A | only B | p |",
+            "|---|---|---|---|---|",
+            *pairs,
             "",
         ]
     )
