@@ -9,10 +9,13 @@ from importlib import resources
 
 import duckdb
 import pandas as pd
+import sqlglot
 import yaml
+from sqlglot import exp
 
 from bwa.assistant import guard
 from bwa.assistant.llm import ChatClient, Message
+from bwa.config import ASSISTANT_SCHEMAS
 
 SYSTEM_RULES = """You write DuckDB SQL for a Bay Wheels bike-share warehouse.
 Reply with exactly one SQL query in a ```sql code block and nothing else.
@@ -24,6 +27,10 @@ Rules:
   question is about historical names.
 - Weekday vs weekend: core.dim_date.day_type ('weekday' or 'weekend_holiday').
   Day of week: iso_day_of_week, 1 = Monday ... 7 = Sunday.
+- DuckDB dialect: format dates with strftime(ts, '%Y-%m'); truncate with date_trunc('month', ts).
+  MySQL functions such as date_format do not exist.
+- Check each table's grain before using it. Tables ending in _day have no hour column; for
+  hour-of-day questions use ops.fct_station_hour.hour or core.fact_trip.start_hour.
 - Percentages are 0-100. Round only when the question asks for it.
 - Return only the columns the question asks for, in a sensible order."""
 
@@ -95,15 +102,40 @@ def ask(
             break
         except (guard.UnsafeSQL, duckdb.Error, TimeoutError) as exc:
             answer.sql = sql
-            answer.error = f"{type(exc).__name__}: {exc}".splitlines()[0][:500]
+            answer.error = " | ".join(
+                line.strip() for line in f"{type(exc).__name__}: {exc}".splitlines() if line.strip()
+            )[:800]
+            hint = columns_of_referenced_tables(con, sql)
             messages = messages + [
                 {"role": "assistant", "content": reply},
                 {
                     "role": "user",
                     "content": f"That query failed with: {answer.error}\n"
-                    "Return a corrected query in a ```sql block.",
+                    + (f"Columns of the tables it used:\n{hint}\n" if hint else "")
+                    + "Return a corrected query in a ```sql block.",
                 },
             ]
     answer.latency_s = time.perf_counter() - started
     answer.transcript = messages
     return answer
+
+
+def columns_of_referenced_tables(con: duckdb.DuckDBPyConnection, sql: str) -> str:
+    """For the repair round: the real column list of each allowed table the failed SQL used.
+    Small models often pick the right table and then invent a column."""
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.ParseError:
+        return ""
+    lines = []
+    for fq in sorted({f"{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if t.db}):
+        schema_name, table = fq.split(".", 1)
+        if schema_name not in ASSISTANT_SCHEMAS:
+            continue
+        cols = con.execute(
+            """select column_name from information_schema.columns
+               where table_schema = ? and table_name = ? order by ordinal_position""",
+            [schema_name, table],
+        ).fetchall()
+        lines.append(f"{fq}: {', '.join(c[0] for c in cols)}" if cols else f"{fq}: (no such table)")
+    return "\n".join(lines)

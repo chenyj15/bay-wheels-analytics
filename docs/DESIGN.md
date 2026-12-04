@@ -167,11 +167,18 @@ rain was planted to halve starts, this recovers −50.1%.
   session statements anywhere in the tree; every table schema-qualified into an allowed schema or
   a CTE; no table functions, file paths or file-reading functions; a LIMIT added if missing.
   Execution uses a read-only connection with `enable_external_access = false` and a timeout.
-- **Repair:** one retry with the error message.
+- **Repair:** one retry with the full error message and the real column list of every allowed
+  table the failed query referenced. A 3B model's typical failure is the right table with an
+  invented column (`hour` on a daily table), which this fixes without widening the prompt. The
+  grain rule ("tables ending in _day have no hour column") and this hint were added after a
+  trial question failed during setup; they are generic, and the benchmark questions were not
+  used for any other tuning.
 - **Evaluation:** execution accuracy on 40 questions (15 easy, 16 medium, 9 hard). Gold and
   predicted SQL run on the same warehouse; results are compared as multisets of rows, ignoring
   column order and names, with integers exact and other numbers at 3 significant figures.
-  Ablations remove the column documentation or the worked examples.
+  Strict (the headline) needs the same columns; lenient also accepts an answer that adds
+  columns, as long as the gold columns are among them with the same rows. Ablations remove the
+  column documentation or the worked examples; `TEXT2SQL_RUNS.md` lists every run side by side.
 - **Threats to validity:** the questions and gold SQL were written by the author of the schema,
   which favours the schema's vocabulary; real users phrase questions differently. The benchmark
   measures whether the SQL returns the right data, not whether a user would read it correctly.

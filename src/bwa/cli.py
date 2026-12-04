@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -89,15 +90,41 @@ def _assistant_setup(args, with_docs: bool = True):
     from bwa.assistant import agent, guard, schema
     from bwa.assistant.llm import client_from_env
 
+    client = client_from_env()
+    if hasattr(client, "check"):
+        client.check()  # raises ModelUnavailable with the fix
+    print(f"model {client.name}; reading the schema...", file=sys.stderr, flush=True)
     con = guard.open_readonly(Path(args.db) if args.db else db_path())
+    # A model-written join can explode. Cap DuckDB so it fails fast instead of pushing a
+    # laptop that is also running the model into swap.
+    con.execute(f"SET memory_limit = '{os.getenv('BWA_QUERY_MEMORY', '2GB')}'")
+    con.execute("SET threads = 4")
     context = schema.build_context(con, with_docs=with_docs)
-    return con, context, agent.load_fewshot(), client_from_env()
+    return con, context, agent.load_fewshot(), client
+
+
+def _progress(i: int, n: int, rec: dict) -> None:
+    status = "ok  " if rec["match"] else ("miss" if rec["executed"] else "fail")
+    print(
+        f"[{i:>2}/{n}] {rec['id']:<4} {status} {rec['latency_s']:>5.1f}s",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _model_error(exc: Exception) -> int:
+    print(f"error: {exc}", file=sys.stderr)
+    return 2
 
 
 def cmd_ask(args) -> int:
     from bwa.assistant import agent
+    from bwa.assistant.llm import ModelUnavailable
 
-    con, context, fewshot, client = _assistant_setup(args)
+    try:
+        con, context, fewshot, client = _assistant_setup(args)
+    except ModelUnavailable as exc:
+        return _model_error(exc)
     ans = agent.ask(args.question, client=client, con=con, context=context, fewshot=fewshot)
     print(ans.sql or "")
     if ans.ok:
@@ -109,8 +136,12 @@ def cmd_ask(args) -> int:
 
 def cmd_eval(args) -> int:
     from bwa.assistant import evaluate
+    from bwa.assistant.llm import ModelUnavailable
 
-    con, context, fewshot, client = _assistant_setup(args, with_docs=not args.no_docs)
+    try:
+        con, context, fewshot, client = _assistant_setup(args, with_docs=not args.no_docs)
+    except ModelUnavailable as exc:
+        return _model_error(exc)
     questions = evaluate.load_questions(Path(args.questions))[: args.limit or None]
     ablations = [
         name for name, on in (("no_docs", args.no_docs), ("no_fewshot", args.no_fewshot)) if on
@@ -122,10 +153,16 @@ def cmd_eval(args) -> int:
         context=context,
         fewshot=None if args.no_fewshot else fewshot,
         label=args.label or "_".join(ablations) or "full",
+        progress=_progress,
     )
+    if not any(r["attempts"] for r in report["records"]):
+        # Every call to the model failed: that is an outage, not a score. Do not write it.
+        print(f"error: the model never answered: {report['records'][0]['error']}", file=sys.stderr)
+        return 2
     path = evaluate.write_report(report, Path(args.out))
     print(
-        f"execution accuracy {report['execution_accuracy']:.1%} on {report['n']} questions -> {path}"
+        f"execution accuracy {report['execution_accuracy']:.1%} strict, "
+        f"{report['execution_accuracy_lenient']:.1%} lenient on {report['n']} questions -> {path}"
     )
     return 0
 

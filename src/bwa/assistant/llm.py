@@ -27,6 +27,10 @@ class ChatClient(Protocol):
     def complete(self, messages: Sequence[Message]) -> str: ...
 
 
+class ModelUnavailable(RuntimeError):
+    """The model endpoint cannot serve requests; the message says how to fix it."""
+
+
 @dataclass
 class OllamaClient:
     model: str = "qwen2.5-coder:7b"
@@ -37,6 +41,25 @@ class OllamaClient:
     @property
     def name(self) -> str:
         return f"ollama/{self.model}"
+
+    def check(self) -> None:
+        """Fail early, with the fix, if Ollama is down or the model is not pulled."""
+        try:
+            resp = requests.get(f"{self.base_url.rstrip('/')}/api/tags", timeout=10)
+            resp.raise_for_status()
+        except requests.RequestException as exc:
+            raise ModelUnavailable(
+                f"Ollama is not reachable at {self.base_url} ({exc}). "
+                "Start it with `brew services start ollama` or the Ollama app."
+            ) from exc
+        names = {m.get("name") for m in resp.json().get("models", [])}
+        wanted = self.model if ":" in self.model else f"{self.model}:latest"
+        if wanted not in names:
+            have = ", ".join(sorted(n for n in names if n)) or "none"
+            raise ModelUnavailable(
+                f"model {self.model} is not pulled (installed: {have}). "
+                f"Run `ollama pull {self.model}`, or set BWA_LLM_MODEL to one you have."
+            )
 
     def complete(self, messages: Sequence[Message]) -> str:
         resp = requests.post(

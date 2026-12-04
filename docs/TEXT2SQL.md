@@ -7,17 +7,22 @@
 
    | RAM | Model | Pull |
    |---|---|---|
-   | 8 GB | Qwen2.5-Coder 3B | `ollama pull qwen2.5-coder:3b` |
+   | 8 GB | Qwen2.5-Coder 3B, or 7B with `BWA_LLM_NUM_CTX=8192` (slower, more accurate) | `ollama pull qwen2.5-coder:3b` |
    | 16 GB | Qwen2.5-Coder 7B (default) | `ollama pull qwen2.5-coder:7b` |
    | 32 GB+ | Qwen2.5-Coder 14B | `ollama pull qwen2.5-coder:14b` |
 
-3. Build a warehouse (`make run-sample` or `make real`), then:
+   The benchmark numbers in [FINDINGS.md](FINDINGS.md) were produced on an 8 GB laptop.
+
+3. Build a warehouse (`make run-sample` or `make real`), then set the model you pulled and ask:
 
    ```bash
-   export BWA_LLM_MODEL=qwen2.5-coder:7b      # only if you pulled a different one
+   export BWA_LLM_MODEL=qwen2.5-coder:7b
    make ask Q="Which 5 stations have the most trip starts on weekday mornings?"
-   make dashboard                             # "Ask the data" page
+   make dashboard
    ```
+
+   The dashboard's "Ask the data" page uses the same assistant. In zsh, set the variable with
+   `export`; a bare `BWA_LLM_MODEL=...` line is not passed to `make`.
 
 The client calls Ollama's native `/api/chat` with `num_ctx=16384`. Ollama's default context
 window is smaller than the schema prompt and it truncates silently, which looks like the model
@@ -37,13 +42,18 @@ export BWA_LLM_MODEL=<model name>
 ## Evaluate
 
 ```bash
-make eval              # docs/results/text2sql_full.{md,json}
-make eval-ablations    # text2sql_no_docs.*, text2sql_no_fewshot.*
-bwa eval --limit 5     # quick smoke run
+make eval
+make eval-ablations
+bwa eval --limit 5
 ```
 
-Each report lists execution accuracy overall and by difficulty, how often the SQL ran at all,
-how many answers the repair round fixed, the median latency, and the outcome per question.
+The first writes `docs/results/text2sql_<model>_full.{md,json}`, the second the `no_docs` and
+`no_fewshot` variants, the third is a quick smoke run. `docs/results/TEXT2SQL_RUNS.md` compares
+every run in the folder, so running again with another `BWA_LLM_MODEL` adds a row.
+
+Each report lists strict and lenient execution accuracy, accuracy by difficulty, how often the
+SQL ran at all, how many answers the repair round fixed, the median latency, and the outcome per
+question.
 
 Run the evaluation on the real-data warehouse for the numbers you quote. On the synthetic sample,
 some answers are easier (fewer stations, no ties), so its accuracy is not representative.

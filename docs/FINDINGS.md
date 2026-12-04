@@ -85,7 +85,36 @@ The fitted targets remove 60% of the mid-day moves that a half-full start would 
 sample. The gap to perfect foresight (13,876 vs 6,390 bikes) is the room left for a day-ahead
 demand forecast.
 
-## 4. Caveats
+## 4. Text-to-SQL
+
+40 questions with gold SQL ([eval/questions.yml](../eval/questions.yml)), run on this warehouse
+with local models through Ollama. Full runs: [results/TEXT2SQL_RUNS.md](results/TEXT2SQL_RUNS.md).
+
+| Model | Config | Strict | Lenient | Easy | Medium | Hard | SQL ran | Median latency |
+|---|---|---|---|---|---|---|---|---|
+| Qwen2.5-Coder 7B | docs + examples | **57.5%** | **65.0%** | 60.0% | 68.8% | 33.3% | 92.5% | 4.7 s |
+| Qwen2.5-Coder 3B | docs + examples | 40.0% | 42.5% | 53.3% | 43.8% | 11.1% | 70.0% | 2.7 s |
+| Qwen2.5-Coder 3B | no column docs | 40.0% | 42.5% | 60.0% | 37.5% | 11.1% | 70.0% | 2.3 s |
+| Qwen2.5-Coder 3B | no worked examples | 32.5% | 37.5% | 40.0% | 31.2% | 22.2% | 70.0% | 3.2 s |
+
+- **Model size matters most.** Going from 3B to 7B adds 17.5 points strict and lifts the share of
+  queries that run at all from 70% to 92.5%. Both run on an 8 GB laptop.
+- **Worked examples help the 3B model by 7.5 points; column descriptions do not move it.** The 3B
+  model's errors are mostly structural (inventing columns, wrong table grain), which examples
+  fix and prose does not. With 40 questions one question is 2.5 points, so differences under
+  about 5 points are noise.
+- **What the 7B model still gets wrong is the modelling, not the SQL.** It counts station
+  *versions* instead of stations (forgetting `is_current` on the type 2 dimension), counts rows
+  of the zero-filled station-hour grid instead of trips, treats the integer `date_key`
+  (yyyymmdd) as a date, and reports a reduction as a negative number. Those point at the next
+  changes: a current-stations view, and real date columns next to every integer date key.
+- **The guard does not cost accuracy.** Across all four runs, every remaining failure is a
+  binder, catalog or type error from DuckDB or a wrong result; none is a guard rejection.
+
+The prompt was frozen before these four runs; the benchmark was not used for tuning beyond the
+two generic rules described in [DESIGN.md](DESIGN.md) §10.
+
+## 5. Caveats
 
 - Demand is censored: an empty station records no departures, so the stations that run out most
   often look less busy than they are, and their targets are conservative.
@@ -94,9 +123,11 @@ demand forecast.
 - The daily trips-vs-temperature correlation (0.61 on weekdays) mixes weather with season and
   ridership growth; the rain estimate above is the controlled one.
 
-## 5. Next
+## 6. Next
 
 - Day-ahead station-hour forecast (weather, calendar, recent trend) in place of the trailing
   8-week profile, measured on the same backtest.
+- A `core.current_station` view and real date columns beside the integer keys, then re-run the
+  Text-to-SQL benchmark to measure whether they remove the 7B model's main error classes.
 - Pair draining and filling stations into rebalancing routes.
 - Handle the clock-change nights explicitly instead of quarantining the negative durations.

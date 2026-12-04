@@ -3,9 +3,10 @@ version: 2
 models:
   - name: fct_station_hour
     description: >
-      Station x hour grid, zero-filled over each station's active days. net_flow =
-      arrivals - departures (negative = the station is losing bikes). Join station_id to
-      core.dim_station (filter is_current) and date_key to core.dim_date.
+      Station x hour grid, zero-filled over each station's active days. The table for
+      hour-of-day station questions. net_flow = arrivals - departures (negative = the station
+      is losing bikes). Join station_id to core.dim_station (filter is_current) and date_key
+      to core.dim_date.
     data_tests:
       - unique_combination:
           arguments: {columns: ["station_id", "hour_ts"]}
@@ -36,10 +37,10 @@ models:
 
   - name: rebalancing_station_day
     description: >
-      Per station and day, how far the bike count swings with no rebalancing. drawdown is
-      the bikes needed at midnight to never run empty that day; runup is the free docks
-      needed to never fill up. A start of s bikes on a dock of capacity C works iff
-      drawdown <= s <= C - runup.
+      Per station and day (no hour column; use ops.fct_station_hour for hours), how far the
+      bike count swings with no rebalancing. drawdown is the bikes needed at midnight to
+      never run empty that day; runup is the free docks needed to never fill up. A start of
+      s bikes on a dock of capacity C works iff drawdown <= s <= C - runup.
     data_tests:
       - unique_combination:
           arguments: {columns: ["station_id", "date_key"]}
